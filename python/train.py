@@ -8,6 +8,7 @@ import csv
 import math
 import os
 import random
+import struct
 
 LABELS = ["Standing", "Walking", "Running"]
 IN_SIZE = 6
@@ -141,6 +142,17 @@ def export_model(file_path, w1, b1, w2, b2):
         f.write(" ".join(f"{v:.6f}" for v in b2) + "\n")
 
 
+def export_model_binary(file_path, w1, b1, w2, b2):
+    """Save parameters in compact little-endian binary format (EDGR v2 header + raw float32)."""
+    os.makedirs(os.path.dirname(file_path), exist_ok=True)
+    params = w1 + b1 + w2 + b2
+    with open(file_path, "wb") as f:
+        # 20-byte header: 4-byte magic "EDGR" + 4x uint32 (version, in, hidden, out)
+        f.write(struct.pack("<4s4I", b"EDGR", 2, IN_SIZE, HIDDEN_SIZE, OUT_SIZE))
+        # Raw IEEE-754 32-bit floats in row-major order
+        f.write(struct.pack(f"<{len(params)}f", *params))
+
+
 def main():
     rng = random.Random(42)
 
@@ -222,10 +234,14 @@ def main():
             acc = 100.0 * correct / n_samples
             print(f"  Epoch {epoch:3d}/{epochs} | Loss: {avg_loss:.4f} | Acc: {acc:5.1f}%")
 
-    # 4) Export trained weights for C++ EdgeRuntime
-    model_path = "models/model.txt"
-    export_model(model_path, w1, b1, w2, b2)
-    print(f"\nSaved model to {model_path} ({len(w1)+len(b1)+len(w2)+len(b2)} parameters).")
+    # 4) Export trained weights in both text (v1) and binary (v2) formats
+    txt_path = "models/model.txt"
+    bin_path = "models/model.bin"
+    export_model(txt_path, w1, b1, w2, b2)
+    export_model_binary(bin_path, w1, b1, w2, b2)
+    txt_bytes = os.path.getsize(txt_path)
+    bin_bytes = os.path.getsize(bin_path)
+    print(f"\nSaved {txt_path} ({txt_bytes} bytes) and {bin_path} ({bin_bytes} bytes).")
 
     # 5) Generate 3 unseen demo CSV files and print Python reference scores
     demo_files = [
