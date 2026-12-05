@@ -1,7 +1,10 @@
 #include <cassert>
 #include <cstddef>
 #include <iostream>
+#include <string>
 #include <vector>
+
+#include "features.hpp"
 
 // Dense (fully connected) layer using a flat row-major weight array (out_size * in_size).
 std::vector<float> dense_layer(const std::vector<float>& input,
@@ -70,46 +73,30 @@ std::vector<float> forward_mlp(const std::vector<float>& input,
 int main() {
     const char* labels[3] = {"Standing", "Walking", "Running"};
 
-    // 1) Small 2 -> 2 -> 3 golden-reference check (easy to verify by hand)
-    const std::vector<float> x_small = {1.0f, 2.0f};
-    const std::vector<float> w1_small = {
-        1.0f,  1.0f,   // neuron 0
-        1.0f, -2.0f    // neuron 1
-    };
-    const std::vector<float> b1_small = {0.0f, 0.0f};
-    const std::vector<float> w2_small = {
-       -1.0f,  1.0f,   // class 0
-        0.5f,  2.0f,   // class 1
-        2.0f, -1.0f    // class 2
-    };
-    const std::vector<float> b2_small = {0.0f, 1.0f, -1.0f};
+    // 1) Extract 6 features from the sample accelerometer CSV
+    const std::string csv_path = "data/sample_test.csv";
+    std::vector<float> features = extract_features_from_csv(csv_path);
+    if (features.size() != 6) {
+        return 1;
+    }
 
-    std::vector<float> logits_small = forward_mlp(
-        x_small, w1_small, b1_small, w2_small, b2_small, 2, 2, 3);
-    std::size_t pred_small = argmax(logits_small);
+    std::cout << "[CSV Features] " << csv_path << "\n";
+    std::cout << "  x -> mean = " << features[0] << ", std = " << features[1] << "\n";
+    std::cout << "  y -> mean = " << features[2] << ", std = " << features[3] << "\n";
+    std::cout << "  z -> mean = " << features[4] << ", std = " << features[5] << "\n";
 
-    std::cout << "[2->2->3 Check] Logits: "
-              << logits_small[0] << ", "
-              << logits_small[1] << ", "
-              << logits_small[2]
-              << " -> Pred: " << pred_small << " (" << labels[pred_small] << ")\n";
+    // 2) Feed the 6 extracted features into the 6 -> 8 -> 3 network (placeholder weights)
+    const std::vector<float> w1(8 * 6, 0.1f);
+    const std::vector<float> b1(8, 0.0f);
+    const std::vector<float> w2(3 * 8, 0.2f);
+    const std::vector<float> b2 = {-0.5f, 0.2f, 0.8f};
 
-    // 2) Target 6 -> 8 -> 3 EdgeRuntime shape check (dummy weights before Python training)
-    const std::vector<float> x_edge = {0.5f, 1.0f, -0.5f, 1.5f, 0.0f, 2.0f};
-    const std::vector<float> w1_edge(8 * 6, 0.1f);
-    const std::vector<float> b1_edge(8, 0.0f);
-    const std::vector<float> w2_edge(3 * 8, 0.2f);
-    const std::vector<float> b2_edge = {-0.5f, 0.2f, 0.8f};
+    std::vector<float> logits = forward_mlp(features, w1, b1, w2, b2, 6, 8, 3);
+    std::size_t pred = argmax(logits);
 
-    std::vector<float> logits_edge = forward_mlp(
-        x_edge, w1_edge, b1_edge, w2_edge, b2_edge, 6, 8, 3);
-    std::size_t pred_edge = argmax(logits_edge);
-
-    std::cout << "[6->8->3 Shape] Logits: "
-              << logits_edge[0] << ", "
-              << logits_edge[1] << ", "
-              << logits_edge[2]
-              << " -> Pred: " << pred_edge << " (" << labels[pred_edge] << ")\n";
+    std::cout << "[6->8->3 Inference] Logits: "
+              << logits[0] << ", " << logits[1] << ", " << logits[2]
+              << " -> Pred: " << pred << " (" << labels[pred] << ")\n";
 
     return 0;
 }
