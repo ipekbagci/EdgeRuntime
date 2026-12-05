@@ -1,10 +1,12 @@
 #include <cassert>
 #include <cstddef>
+#include <iomanip>
 #include <iostream>
 #include <string>
 #include <vector>
 
 #include "features.hpp"
+#include "model.hpp"
 
 // Dense (fully connected) layer using a flat row-major weight array (out_size * in_size).
 std::vector<float> dense_layer(const std::vector<float>& input,
@@ -57,46 +59,49 @@ std::size_t argmax(const std::vector<float>& scores) {
 }
 
 // Two-layer MLP forward pass: Dense -> ReLU -> Dense (logits).
-std::vector<float> forward_mlp(const std::vector<float>& input,
-                               const std::vector<float>& w1,
-                               const std::vector<float>& b1,
-                               const std::vector<float>& w2,
-                               const std::vector<float>& b2,
-                               std::size_t in_size,
-                               std::size_t hidden_size,
-                               std::size_t out_size) {
-    std::vector<float> hidden = dense_layer(input, w1, b1, in_size, hidden_size);
+std::vector<float> forward_mlp(const std::vector<float>& input, const Model& model) {
+    std::vector<float> hidden = dense_layer(
+        input, model.w1, model.b1, model.in_size, model.hidden_size);
     relu_inplace(hidden);
-    return dense_layer(hidden, w2, b2, hidden_size, out_size);
+    return dense_layer(
+        hidden, model.w2, model.b2, model.hidden_size, model.out_size);
 }
 
-int main() {
-    const char* labels[3] = {"Standing", "Walking", "Running"};
-
-    // 1) Extract 6 features from the sample accelerometer CSV
-    const std::string csv_path = "data/sample_test.csv";
-    std::vector<float> features = extract_features_from_csv(csv_path);
-    if (features.size() != 6) {
+int main(int argc, char* argv[]) {
+    if (argc != 3) {
+        std::cerr << "Usage: " << argv[0] << " <model_file> <accelerometer_csv>\n";
+        std::cerr << "Example: " << argv[0] << " models/model.txt data/running.csv\n";
         return 1;
     }
 
-    std::cout << "[CSV Features] " << csv_path << "\n";
-    std::cout << "  x -> mean = " << features[0] << ", std = " << features[1] << "\n";
-    std::cout << "  y -> mean = " << features[2] << ", std = " << features[3] << "\n";
-    std::cout << "  z -> mean = " << features[4] << ", std = " << features[5] << "\n";
+    const std::string model_path = argv[1];
+    const std::string csv_path = argv[2];
 
-    // 2) Feed the 6 extracted features into the 6 -> 8 -> 3 network (placeholder weights)
-    const std::vector<float> w1(8 * 6, 0.1f);
-    const std::vector<float> b1(8, 0.0f);
-    const std::vector<float> w2(3 * 8, 0.2f);
-    const std::vector<float> b2 = {-0.5f, 0.2f, 0.8f};
+    Model model;
+    if (!load_model(model_path, model)) {
+        std::cerr << "Error: failed to load model from " << model_path << "\n";
+        return 1;
+    }
 
-    std::vector<float> logits = forward_mlp(features, w1, b1, w2, b2, 6, 8, 3);
+    std::vector<float> features = extract_features_from_csv(csv_path);
+    if (features.size() != model.in_size) {
+        std::cerr << "Error: expected " << model.in_size
+                  << " features, got " << features.size() << "\n";
+        return 1;
+    }
+
+    std::vector<float> logits = forward_mlp(features, model);
     std::size_t pred = argmax(logits);
 
-    std::cout << "[6->8->3 Inference] Logits: "
-              << logits[0] << ", " << logits[1] << ", " << logits[2]
-              << " -> Pred: " << pred << " (" << labels[pred] << ")\n";
+    const char* labels[3] = {"Standing", "Walking", "Running"};
+    const char* pred_label = (pred < 3) ? labels[pred] : "Unknown";
+
+    std::cout << std::fixed << std::setprecision(4);
+    std::cout << "Model    : " << model_path
+              << " (" << model.in_size << " -> " << model.hidden_size << " -> " << model.out_size << ")\n";
+    std::cout << "Input CSV: " << csv_path << "\n";
+    std::cout << "Logits   : [" << logits[0] << ", " << logits[1] << ", " << logits[2] << "]\n";
+    std::cout << "Predicted: " << pred << " (" << pred_label << ")\n";
 
     return 0;
 }
